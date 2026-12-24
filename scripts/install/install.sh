@@ -13,7 +13,8 @@
 #
 # Environment overrides:
 #   OPENJARVIS_HOME        Install dir (default: $HOME/.openjarvis)
-#   OPENJARVIS_REPO_URL    git repo URL (default: (your source location))
+#   OPENJARVIS_REPO_URL    git repo URL (default: this checkout when run from
+#                          one, otherwise the project repository URL)
 #   OPENJARVIS_FORCE_WSL   Set 1 to force WSL detection (testing)
 
 set -euo pipefail
@@ -230,7 +231,24 @@ fi
 # unset, $XDG_DATA_HOME/openjarvis if XDG_DATA_HOME is set). With nothing set
 # the root is ~/.openjarvis, so existing installs are untouched.
 OPENJARVIS_HOME="${OPENJARVIS_HOME:-$HOME/.openjarvis}"
-OPENJARVIS_REPO_URL="${OPENJARVIS_REPO_URL:?Set OPENJARVIS_REPO_URL to the path of your NEXORA ULTRON source directory}"
+# OPENJARVIS_REPO_URL defaults in two layers:
+#   1. The checkout this script lives in — the "source location" documented
+#      in the header — whenever it can be detected (BASH_SOURCE is a real
+#      path). Uses only bash builtins so it also works on the minimal-PATH
+#      bootstrap path (see "install succeeds with no system Python on PATH").
+#   2. The project repository for `curl | bash` runs, which have no checkout
+#      to detect (BASH_SOURCE is empty).
+if [[ -z "${OPENJARVIS_REPO_URL:-}" && -n "${BASH_SOURCE[0]:-}" ]]; then
+    case "${BASH_SOURCE[0]}" in
+        */*) _script_dir="${BASH_SOURCE[0]%/*}" ;;
+        *) _script_dir="." ;;
+    esac
+    _source_root="$(cd "$_script_dir/../.." 2>/dev/null && pwd || true)"
+    if [[ -n "$_source_root" && -f "$_source_root/pyproject.toml" && -d "$_source_root/scripts/install" ]]; then
+        OPENJARVIS_REPO_URL="$_source_root"
+    fi
+fi
+OPENJARVIS_REPO_URL="${OPENJARVIS_REPO_URL:-https://github.com/hhgghere007-art/NEXORA-ULTRON-.git}"
 SRC_DIR="$OPENJARVIS_HOME/src"
 VENV_DIR="$OPENJARVIS_HOME/.venv"
 STATE_DIR="$OPENJARVIS_HOME/.state"

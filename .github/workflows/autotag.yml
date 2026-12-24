@@ -28,13 +28,20 @@ jobs:
           # so they can't be mistaken for the release base.
           # Any future manual `X.Y.Z` release will outrank every `X.Y.Z.devN`
           # autotag — PEP 440 sorts dev releases strictly below the final.
+          # `|| true` keeps `set -o pipefail` from aborting the assignment when
+          # grep finds no match (a fresh repository has no tags at all).
           LATEST_RELEASE=$(git tag --list 'v[0-9]*' --merged HEAD \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [[ -z "$LATEST_RELEASE" ]]; then
-            echo "::error::No release tag (vX.Y.Z) reachable from HEAD"
-            exit 1
+            # Bootstrap: no release tag is reachable from HEAD yet (first push
+            # to a fresh repository). Fall back to 0.0.0 — the same base
+            # hatch-vcs uses as fallback_version — so the first push still
+            # produces a valid vX.Y.Z.devN tag instead of failing outright.
+            BASE="0.0.0"
+            echo "No release tag (vX.Y.Z) reachable from HEAD; bootstrapping from ${BASE}"
+          else
+            BASE="${LATEST_RELEASE#v}"
           fi
-          BASE="${LATEST_RELEASE#v}"
           MAJOR=$(echo "$BASE" | cut -d. -f1)
           MINOR=$(echo "$BASE" | cut -d. -f2)
           PATCH=$(echo "$BASE" | cut -d. -f3 | sed -E 's/[^0-9].*$//')
