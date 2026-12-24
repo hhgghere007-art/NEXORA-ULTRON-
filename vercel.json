@@ -1,0 +1,27 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "frontend",
+      "framework": "vite",
+      "installCommand": "npm i -g npm@11.19.0 && npm ci",
+      "buildCommand": "npm run build:tauri",
+      "outputDirectory": "dist"
+    },
+    "api": {
+      "root": ".",
+      "runtime": "python",
+      "installCommand": "pip install uv && uv sync --extra server --frozen",
+      "entrypoint": "uv run ultron serve --host 0.0.0.0 --port $PORT --engine cloud --model gpt-4o-mini"
+    }
+  },
+  "rewrites": [
+    { "source": "/v1/(.*)", "destination": { "service": "api" } },
+    { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/webhooks/(.*)", "destination": { "service": "api" } },
+    { "source": "/health", "destination": { "service": "api" } },
+    { "source": "/dashboard", "destination": { "service": "api" } },
+    { "source": "/dashboard/(.*)", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}
