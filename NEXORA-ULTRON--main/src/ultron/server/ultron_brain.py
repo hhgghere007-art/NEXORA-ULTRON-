@@ -1563,6 +1563,11 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
+from ultron.server import offline_commands  # noqa: E402
+
+_INSTANT[:0] = offline_commands.PATTERNS
+
+
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", said.strip())
     for pat, act in _INSTANT:

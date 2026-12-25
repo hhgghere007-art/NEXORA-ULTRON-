@@ -142,6 +142,77 @@ class PilotService : AccessibilityService() {
         return "I stopped after $ROUNDS screens. Tell me if there's more to do."
     }
 
+    private fun session(work: () -> String): String {
+        synchronized(this) {
+            if (running) return "I'm already driving. Press STOP first."
+            running = true
+            stopped = ""
+        }
+        val said = try { work() } catch (e: Stopped) { e.message!! } catch (_: Exception) { "Pilot hit a problem, so I stopped." }
+        running = false
+        show(said, null)
+        main.postDelayed({ if (!running) hide() }, 8000)
+        return said
+    }
+
+    /** No AI: the next short video every few seconds while that app is in front. */
+    fun reels(app: String, seconds: Int, count: Int): String = session {
+        open(app).let { if (it != "ok") throw Stopped(it) }
+        SystemClock.sleep(2000)
+        val tab = if (app == "YouTube") "Shorts" else "Reels"
+        rootInActiveWindow?.findAccessibilityNodeInfosByText(tab)?.firstOrNull { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val pkg = mapOf("Instagram" to "com.instagram.android", "YouTube" to "com.google.android.youtube", "Facebook" to "com.facebook.katana")[app]
+        repeat(count) {
+            show("$tab ${it + 1}/$count", listOf("STOP"))
+            repeat(seconds * 5) { SystemClock.sleep(200); check() }
+            if (rootInActiveWindow?.packageName?.toString() == pkg) swipe("up")
+        }
+        "That was $count $tab, so I stopped."
+    }
+
+    /** No AI: steps the app worked out itself, with the same safety checks as the AI's steps. */
+    fun script(lines: List<String>): String = session {
+        var said = "Done."
+        for (line in lines) {
+            show(line.take(60), listOf("STOP"))
+            val screen = read()
+            val typed = Regex("^type \"(.*)\"$").find(line)
+            val result = when {
+                line == "read" -> {
+                    said = Regex("\"([^\"]+)\"").findAll(screen.text).map { it.groupValues[1] }.distinct().take(20).joinToString(", ").ifEmpty { "I see no words here." }
+                    "ok"
+                }
+                line.startsWith("go ") -> {
+                    performGlobalAction(when (line.drop(3)) { "recents" -> GLOBAL_ACTION_RECENTS; "lock" -> GLOBAL_ACTION_LOCK_SCREEN; "screenshot" -> GLOBAL_ACTION_TAKE_SCREENSHOT; else -> GLOBAL_ACTION_QUICK_SETTINGS })
+                    "ok"
+                }
+                line.startsWith("swipe ") -> { swipe(line.drop(6)); "ok" }
+                typed != null -> {
+                    val at = screen.items.indexOfFirst { it.node.isEditable && it.node.isFocused }.takeIf { it >= 0 } ?: screen.items.indexOfFirst { it.node.isEditable }
+                    if (at < 0) "there is no text box here" else act(PilotRules.Step("type", at + 1, typed.groupValues[1]), screen)
+                }
+                else -> PilotRules.parse(line)?.let { act(it, screen) } ?: "I didn't understand that step"
+            }
+            if (result != "ok" && !result.startsWith("tapped")) throw Stopped("I stopped at $line: $result.")
+            if (line == "go lock") break
+            settle()
+        }
+        said
+    }
+
+    private fun swipe(way: String) {
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val h = resources.displayMetrics.heightPixels.toFloat()
+        val (x1, y1, x2, y2) = when (way) {
+            "up" -> listOf(.5f, .75f, .5f, .25f)
+            "down" -> listOf(.5f, .25f, .5f, .75f)
+            "left" -> listOf(.85f, .5f, .15f, .5f)
+            else -> listOf(.15f, .5f, .85f, .5f)
+        }
+        val path = Path().apply { moveTo(x1 * w, y1 * h); lineTo(x2 * w, y2 * h) }
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 250)).build(), null, null)
+    }
+
     private fun check() {
         if (stopped.isNotEmpty()) throw Stopped(stopped)
         if (!getSystemService(PowerManager::class.java).isInteractive || getSystemService(KeyguardManager::class.java).isKeyguardLocked)
@@ -318,6 +389,11 @@ class PilotService : AccessibilityService() {
 
     // --------------------------------------------------------------- asking
     private fun ask(routes: List<PilotRoute>, user: String): String {
+        if (routes.isEmpty()) { // on-device: the screen never leaves the phone
+            val reply = pilotBrain?.think(PilotRules.PROMPT, user.take(6000))
+            check()
+            return reply?.replace(Regex("(?s)<think>.*?</think>"), "")?.trim() ?: throw Stopped("Gemma isn't on this phone yet. Download it in Settings first.")
+        }
         PilotRules.twice(routes, { SystemClock.sleep(2_000) }) { r ->
             check()
             var c: HttpURLConnection? = null

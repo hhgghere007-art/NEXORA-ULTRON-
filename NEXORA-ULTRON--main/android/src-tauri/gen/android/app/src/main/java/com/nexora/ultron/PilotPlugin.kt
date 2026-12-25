@@ -48,9 +48,15 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
     fun fly(invoke: Invoke) {
         val args = invoke.parseArgs(FlyArgs::class.java)
         val service = PilotService.on ?: return invoke.reject("off")
+        val kind = args.request.substringBefore(':')
+        val rest = args.request.substringAfter(':')
+        if (kind == "reels" || kind == "script") return work.execute {
+            val said = if (kind == "script") service.script(rest.lines()) else rest.split(':').let { service.reels(it[0], it[1].toInt(), it[2].toInt()) }
+            invoke.resolve(JSObject().apply { put("said", said) })
+        }
         val routes = args.routes.filter { val u = Uri.parse(it.url); u.scheme == "https" && u.authority in CLOUDS && u.path?.endsWith("/chat/completions") == true }
             .map { PilotRoute(it.url, it.key, JSONObject(it.body)) }
-        if (routes.isEmpty() || args.request.isBlank()) return invoke.reject("no AI")
+        if (args.request.isBlank()) return invoke.reject("blank")
         work.execute { invoke.resolve(JSObject().apply { put("said", service.fly(args.request, routes)) }) }
     }
 

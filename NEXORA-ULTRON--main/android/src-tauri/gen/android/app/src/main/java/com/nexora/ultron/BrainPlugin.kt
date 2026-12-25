@@ -400,7 +400,26 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    init { pilotBrain = this }
+
+    /** Pilot's brain: one answer from Gemma on this phone, or null if it isn't downloaded. */
+    fun think(system: String, user: String): String? = if (!model.exists()) null else synchronized(lock) {
+        fun once() = engine().createConversation(ConversationConfig(systemInstruction = Contents.of(system), samplerConfig = SamplerConfig(topK = 1, topP = 0.95, temperature = 0.1))).use { c ->
+            if (onGpu) strike()
+            val out = StringBuilder()
+            runBlocking { c.sendMessageAsync(Contents.of(listOf(Content.Text(user)))).collect { out.append(it.toString()) } }
+            if (onGpu) clearStrikes()
+            out.toString()
+        }
+        try { once() } catch (e: Throwable) {
+            if (!onGpu) throw e
+            noGpu(); engine?.close(); engine = null
+            once()
+        }
+    }
+
     override fun onDestroy() {
+        if (pilotBrain === this) pilotBrain = null
         if (onGpu) clearStrikes() // closed, not crashed
         work.execute { synchronized(lock) { engine?.close(); engine = null } }
         super.onDestroy()
@@ -427,3 +446,5 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         const val VAULT_CT = "ct"
     }
 }
+
+@Volatile internal var pilotBrain: BrainPlugin? = null
