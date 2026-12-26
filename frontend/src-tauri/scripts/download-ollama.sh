@@ -16,7 +16,9 @@
 # to the Tauri target-triple convention, and places it under
 # frontend/src-tauri/binaries/.
 
-set -euo pipefail
+set -Eeuo pipefail
+# A failing line shows up as an annotation on the Actions run page.
+trap 'echo "::error::download-ollama.sh line $LINENO: $BASH_COMMAND (exit $?)"' ERR
 
 BINARIES_DIR="$(cd "$(dirname "$0")/../binaries" 2>/dev/null && pwd || echo "$(dirname "$0")/../binaries")"
 mkdir -p "$BINARIES_DIR"
@@ -124,7 +126,11 @@ case "$ARCHIVE_TYPE" in
         fi
         ;;
     zip)
-        unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        if command -v unzip &>/dev/null; then
+            unzip -q "$ARCHIVE_FILE" -d "$OLLAMA_TMP_DIR"
+        else
+            7z x -y "-o$OLLAMA_TMP_DIR" "$ARCHIVE_FILE" >/dev/null
+        fi
         ;;
 esac
 
