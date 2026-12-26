@@ -9,8 +9,13 @@ import webbrowser
 
 SITES = {n: f"https://www.{n}.com/" for n in ("instagram", "youtube", "facebook")}
 SITES |= {"whatsapp": "https://web.whatsapp.com/", "gmail": "https://mail.google.com/"}
-_BN = {"ইনস্টাগ্রাম": "instagram", "ইউটিউব": "youtube", "ফেসবুক": "facebook",
-       "হোয়াটসঅ্যাপ": "whatsapp", "ক্রোম": "chrome"}
+_BN = {
+    "ইনস্টাগ্রাম": "instagram",
+    "ইউটিউব": "youtube",
+    "ফেসবুক": "facebook",
+    "হোয়াটসঅ্যাপ": "whatsapp",
+    "ক্রোম": "chrome",
+}
 _stop = threading.Event()
 _thread: threading.Thread | None = None
 
@@ -76,9 +81,22 @@ _REEL = r"(?:reel|scroll|রিল|স্ক্রল)"
 PATTERNS = [
     (re.compile(rf"(?=.*{_HALT})(?=.*{_REEL}).{{0,90}}", re.I), _halt),
     (re.compile(rf"(?:stop|thamo|থামো){_END}", re.I), _halt),
-    (re.compile(r"(?!.*\b(?:how|what|why|keno|kivabe)\b)(?=.*(?:reel|রিল))"
-                r"(?=.*(?:scroll|স্ক্রল)).{0,90}", re.I), _start),
-    (re.compile(rf"(?:(?:open|launch|start) (?P<a>{_NAME})|(?P<b>{_NAME}) "
-                r"(?:open koro|open kor|chalu koro|kholo|khulo|chalao|খোলো|খুলো|চালু করো|ওপেন করো))"
-                rf"{_END}", re.I), _open),
+    (
+        re.compile(
+            r"(?!.*\b(?:how|what|why|keno|kivabe)\b)(?=.*(?:reel|রিল))"
+            r"(?=.*(?:scroll|স্ক্রল)).{0,90}",
+            re.I,
+        ),
+        _start,
+    ),
+    (
+        re.compile(
+            rf"(?:(?:open|launch|start) (?P<a>{_NAME})|(?P<b>{_NAME}) "
+            r"(?:open koro|open kor|chalu koro|kholo|khulo|chalao|"
+            r"খোলো|খুলো|চালু করো|ওপেন করো))"
+            rf"{_END}",
+            re.I,
+        ),
+        _open,
+    ),
 ]

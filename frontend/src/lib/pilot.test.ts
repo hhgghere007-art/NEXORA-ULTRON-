@@ -25,10 +25,10 @@ it('hands the request and only cloud AIs to the phone', async () => {
   expect(native.calls[0]).toMatchObject(['plugin:ultronpilot|fly', { request: 'set an alarm' }]);
 });
 
-it('says what is missing', async () => {
+it('needs no AI key: the phone drives with its own model', async () => {
   native.calls.length = 0;
-  expect(await fly('x', { ...link, nvidia: '' }, new AbortController().signal)).toContain('AI key');
-  expect(native.calls).toEqual([]);
+  expect(await fly('x', { ...link, nvidia: '' }, new AbortController().signal)).toBe('Alarm set.');
+  expect(native.calls[0]).toMatchObject(['plugin:ultronpilot|fly', { routes: [] }]);
   native.fail = true;
   expect(await fly('x', link, new AbortController().signal)).toContain('switched off');
 });
