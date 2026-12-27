@@ -65,7 +65,7 @@ const APP_NAMES: [string, string][] = [
   ['হোয়াটসঅ্যাপ', 'WhatsApp'], ['মেসেঞ্জার', 'Messenger'], ['ক্যামেরা', 'Camera'], ['গ্যালারি', 'Gallery'], ['ক্রোম', 'Chrome'],
 ];
 export const englishApps = (said: string): string =>
-  APP_NAMES.reduce((text, [bn, en]) => text.replaceAll(bn.normalize('NFC'), en), said.normalize('NFC'));
+  APP_NAMES.reduce((text, [bn, en]) => text.split(bn.normalize('NFC')).join(en), said.normalize('NFC'));
 
 // Bangla, in Bangla letters or English ones: the verb comes last.
 const DO = String.raw`(?: ?(?:koro|kor|kore dao|করো|কর|করে দাও))?`;
