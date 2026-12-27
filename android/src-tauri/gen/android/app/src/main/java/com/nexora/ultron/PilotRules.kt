@@ -1,5 +1,7 @@
 package com.nexora.ultron
 
+import java.text.Normalizer
+
 /** Pilot's rules: plain functions with no Android in them, so PilotRulesTest checks them on any PC. */
 object PilotRules {
     /** The first answer. A free AI fails now and then for a second, so everyone is asked twice before giving up. */
@@ -123,11 +125,12 @@ press enter"""
         }
     }
 
-    // ponytail: English and Hindi words; a button's own code name (send_button) covers many other languages.
+    // ponytail: English, Hindi and Bangla words; a button's own code name (send_button) covers many other languages.
     private val RISKY = Regex(
         """\b(delete|remove|erase|clear all|format|uninstall|install|update|send|post|publish|submit|reply|share|tweet|forward|buy|pay|purchase|""" +
             """order|checkout|check out|subscribe|unsubscribe|donate|book|transfer|withdraw|deposit|confirm|accept|agree|allow|grant|""" +
-            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart)\b|भेज|हटा|मिटा|खरीद|भुगतान|कॉल""",
+            """approve|call|dial|block|report|reset|sign out|log ?out|turn off|disable|power off|restart)\b|भेज|हटा|मिटा|खरीद|भुगतान|कॉल|""" +
+            """পাঠান|পাঠাও|পাঠাতে|পাঠিয়ে|মুছ|ডিলিট|সরান|সরাও|কিনুন|কিনো|পেমেন্ট|পরিশোধ|অর্ডার|ইনস্টল|ইন্সটল|আপডেট|পোস্ট|প্রকাশ|শেয়ার|ফরওয়ার্ড|সাবমিট|জমা দিন|অনুমতি|অনুমোদন|সম্মত|নিশ্চিত|ব্লক|রিপোর্ট|রিসেট|লগ ?আউট|সাইন ?আউট|বন্ধ কর|রিস্টার্ট|রিপ্লাই|উত্তর দিন|বুক কর|সাবস্ক্রাইব|ডোনেট|অনুদান|টাকা|ডায়াল|(?<![\p{L}\p{M}])কল(?![\p{L}\p{M}])""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -139,33 +142,35 @@ press enter"""
      * drafted: something is written on this screen, so "Comment" would publish it and not just open the box.
      */
     fun risky(label: String, codeName: String, drafted: Boolean = false): Boolean =
-        (label.isBlank() && codeName.isBlank()) || RISKY.containsMatchIn(label.replace(THEIR_POST, "")) || RISKY.containsMatchIn(words(codeName)) ||
+        (label.isBlank() && codeName.isBlank()) || RISKY.containsMatchIn(nfc(label).replace(THEIR_POST, "")) || RISKY.containsMatchIn(words(codeName)) ||
             (drafted && Regex("""\bcomment\b""", RegexOption.IGNORE_CASE).containsMatchIn("$label ${words(codeName)}"))
 
     /** Enter sends in a chat, but only searches in a search box. */
     fun enterIsSafe(label: String, codeName: String): Boolean =
-        Regex("""\b(search|find|address|url|filter|web address)\b|खोज""", RegexOption.IGNORE_CASE).containsMatchIn("$label ${words(codeName)}")
+        Regex("""\b(search|find|address|url|filter|web address)\b|खोज|খুঁজ|অনুসন্ধান|সার্চ""", RegexOption.IGNORE_CASE).containsMatchIn(nfc("$label ${words(codeName)}"))
+
+    private fun nfc(t: String) = Normalizer.normalize(t, Normalizer.Form.NFC)
 
     private fun words(codeName: String) =
         codeName.substringAfterLast('/').replace(Regex("([a-z])([A-Z])"), "$1 $2").replace(Regex("[_.-]"), " ")
 
     private val BLOCKED = Regex(
         """bank|wallet|upi\b|\bbhim|paytm|phonepe|paisa|paypal|(^|[._ ])[gs]?pay\b|\bsbi|yono|hdfc|icici|axis\.?mobile|kotak|""" +
-            """authenticator|password|1password|bitwarden|lastpass|keepass|dashlane|proton\.?pass|coinbase|binance|metamask|crypto|""" +
+            """authenticator|password|bkash|nagad|upay|dbbl|cellfin|বিকাশ|নগদ|রকেট|উপায়|ব্যাংক|ব্যাঙ্ক|ওয়ালেট|পাসওয়ার্ড|1password|bitwarden|lastpass|keepass|dashlane|proton\.?pass|coinbase|binance|metamask|crypto|""" +
             """zerodha|kite|groww|upstox|robinhood|revolut|venmo|cash ?app|permissioncontroller|packageinstaller""",
         RegexOption.IGNORE_CASE,
     )
 
     /** Money, password and permission apps: Pilot never reads or touches them. */
-    fun blocked(vararg names: String?): Boolean = names.any { it != null && BLOCKED.containsMatchIn(it) }
+    fun blocked(vararg names: String?): Boolean = names.any { it != null && BLOCKED.containsMatchIn(nfc(it)) }
 
-    private val CARD = Regex("""\b\d(?:[ -]?\d){12,18}\b""")
-    private val SECRET = Regex("""\b(otp|code|pin|passcode|password|cvv|verification)\b|कोड|ओटीपी""", RegexOption.IGNORE_CASE)
+    private val CARD = Regex("""(?<![\p{L}\p{N}_])\p{Nd}(?:[ -]?\p{Nd}){12,18}(?![\p{L}\p{N}_])""")
+    private val SECRET = Regex("""\b(otp|code|pin|passcode|password|cvv|verification)\b|कोड|ओटीपी|কোড|ওটিপি|পিন|পাসওয়ার্ড|যাচাই""", RegexOption.IGNORE_CASE)
 
     /** What the AI may see of a text: no card numbers, no one-time codes. */
     fun redact(text: String): String {
         val t = text.replace(CARD, "[hidden]")
-        return if (SECRET.containsMatchIn(t)) t.replace(Regex("""\d(?:[ -]?\d){2,9}"""), "[hidden]") else t
+        return if (SECRET.containsMatchIn(nfc(t))) t.replace(Regex("""\p{Nd}(?:[ -]?\p{Nd}){2,9}"""), "[hidden]") else t
     }
 
     fun typable(text: String): Boolean = !CARD.containsMatchIn(text)

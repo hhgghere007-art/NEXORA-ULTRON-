@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 import { loadLink } from './phone';
-import { fly, pilotRoutes } from './pilot';
+import { fly, learnCommand, pilotRoutes } from './pilot';
 
 const NV = `nvapi-${'a'.repeat(40)}`;
 const link = { ...loadLink(), nvidia: NV, gemmaFirst: true };
@@ -31,4 +31,12 @@ it('needs no AI key: the phone drives with its own model', async () => {
   expect(native.calls[0]).toMatchObject(['plugin:ultronpilot|fly', { routes: [] }]);
   native.fail = true;
   expect(await fly('x', link, new AbortController().signal)).toContain('switched off');
+});
+
+it('switches, shows and wipes learning', async () => {
+  native.fail = false;
+  native.calls.length = 0;
+  for (const said of ['Ultron, learning on', 'শেখা বন্ধ করো।', 'ki shikhecho?', 'forget what you learned']) await learnCommand(said);
+  expect(native.calls.map((c) => (c[1] as { request: string }).request)).toEqual(['learn:on', 'learn:off', 'learn:show', 'learn:forget']);
+  expect(await learnCommand('open YouTube')).toBeNull();
 });

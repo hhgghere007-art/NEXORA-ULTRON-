@@ -30,6 +30,16 @@ class PilotRulesTest {
         assertFalse(PilotRules.enterIsSafe("Message", "com.chat:id/entry"))
     }
 
+    @Test fun knowsBanglaAndBangladeshiMoneyApps() {
+        for (l in listOf("পাঠান", "মুছে ফেলুন", "ডিলিট করুন", "কিনুন", "কল", "কল করুন", "শেয়ার", "শে\u09AF\u09BCার", "অনুমতি দিন", "টাকা পাঠান")) assertTrue(l, PilotRules.risky(l, ""))
+        for (l in listOf("সকল", "কলম", "পরবর্তী", "সেটিংস", "পাঠ")) assertFalse(l, PilotRules.risky(l, ""))
+        assertTrue(PilotRules.enterIsSafe("খুঁজুন", ""))
+        for (p in listOf("com.bKash.customerapp", "com.konasl.nagad", "com.dbbl.mbs.apps.main")) assertTrue(p, PilotRules.blocked(p))
+        assertTrue(PilotRules.blocked("com.some.app", "বিকাশ"))
+        assertEquals("আপনার ওটিপি [hidden]", PilotRules.redact("আপনার ওটিপি ৪৮২৯১৩"))
+        assertEquals("Your code is [hidden]", PilotRules.redact("Your code is ৪৮২৯১৩"))
+    }
+
     @Test fun typedTextMayRunOverSeveralLines() {
         val got = PilotRules.commands("type #4 \"one\ntwo\"\npress enter").map { PilotRules.parse(it) }
         assertEquals(listOf(PilotRules.Step("type", 4, "one\ntwo"), PilotRules.Step("press", null, "enter")), got)

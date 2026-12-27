@@ -47,6 +47,7 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun fly(invoke: Invoke) {
         val args = invoke.parseArgs(FlyArgs::class.java)
+        if (args.request.startsWith("learn:")) return learn(invoke, args.request.removePrefix("learn:"))
         val service = PilotService.on ?: return invoke.reject("off")
         val kind = args.request.substringBefore(':')
         val rest = args.request.substringAfter(':')
@@ -58,6 +59,27 @@ class PilotPlugin(private val activity: Activity) : Plugin(activity) {
             .map { PilotRoute(it.url, it.key, JSONObject(it.body)) }
         if (args.request.isBlank()) return invoke.reject("blank")
         work.execute { invoke.resolve(JSObject().apply { put("said", service.fly(args.request, routes)) }) }
+    }
+
+    /** Showing and forgetting work even with Pilot switched off. */
+    private fun learn(invoke: Invoke, what: String) {
+        val said = when (what) {
+            "on" -> {
+                if (PilotService.on == null) return invoke.reject("off")
+                PilotLearn.set(activity, true)
+                "Learning is on. I note only the hashtags of Instagram reels and YouTube Shorts you stay on, and keep them on this phone."
+            }
+            "off" -> {
+                PilotLearn.set(activity, false)
+                activity.runOnUiThread { PilotService.on?.hideMark() }
+                "Learning is off."
+            }
+            "forget" -> { PilotLearn.forget(activity); "I've forgotten what I learned." }
+            else -> PilotLearnRules.top(PilotLearn.counts(activity)).let {
+                if (it.isEmpty()) "I haven't learned anything yet." else "You often watch: ${it.joinToString(" ")}."
+            }
+        }
+        invoke.resolve(JSObject().apply { put("said", said) })
     }
 
     @Command

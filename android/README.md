@@ -80,6 +80,11 @@ names of the buttons on the screen, asks your AI for the next step, and taps, ty
   types into password boxes, and refuses banking, payment, wallet and password apps.
 - **STOP** on the bar stops it at once.
 - It is a helper, not a promise: it can tap the wrong thing. Watch it work.
+- **Learning** (off by default): say "learning on". While an Instagram reel or YouTube Short is in front,
+  it notes the hashtags of the ones you watch for 5 seconds or more, encrypted on the phone. A mark at
+  the top shows when it is looking; tap it to stop. "What did you learn", "forget what you learned" and
+  "learning off" do the rest. Only Gemma on the phone is told your top topics. The answer to "what did you
+  learn" is part of the chat, so a cloud AI you use later may see it.
 
 It builds on [OpenPhoneUse](https://github.com/joungminsung/OpenPhoneUse) (MIT): see [CREDITS.md](CREDITS.md).
 

@@ -58,6 +58,25 @@ const RULES: [RegExp, (x: string) => string][] = [
   [/^(?:open|launch) (\S+(?: \S+){0,2})$|^(\S+(?: \S+){0,2}) (?:open koro|kholo|khulo|chalu koro|খোলো|চালু করো)$/i, (x) => `open "${x}"`],
 ];
 
+const LEARN: [RegExp, 'on' | 'off' | 'show' | 'forget'][] = [
+  [/^(?:learning on|start learning|shekha (?:chalu|on) koro|শেখা চালু করো)$/i, 'on'],
+  [/^(?:learning off|stop learning|shekha (?:bondho|off) koro|শেখা বন্ধ করো)$/i, 'off'],
+  [/^(?:what (?:did|have) you learn(?:ed|t)?|ki shikh(?:echo|la|le)|কী শিখেছ|কি শিখেছ)$/i, 'show'],
+  [/^(?:forget what you(?:'ve| have)? learn(?:ed|t)|shekha (?:muche dao|delete koro)|শেখা মুছে দাও)$/i, 'forget'],
+];
+
+/** Learning from reels (PilotLearn.kt): switch it, see it, wipe it. Null when it is something else. */
+export async function learnCommand(said: string): Promise<string | null> {
+  const t = said.trim().replace(/^(?:(?:hey|ok|okay)\s+)?(?:ultron[\s,.!]+)?/i, '').replace(/[\s.!?।]+$/, '');
+  const what = LEARN.find(([re]) => re.test(t))?.[1];
+  if (!what) return null;
+  try {
+    return (await invoke<{ said: string }>('plugin:ultronpilot|fly', { request: `learn:${what}`, routes: [] })).said;
+  } catch (e) {
+    return errorText(e) === 'off' ? 'First allow Ultron Pilot in Android’s Accessibility settings.' : 'I couldn’t do that.';
+  }
+}
+
 /** Plain commands, chained with "then", as Pilot steps: instant and offline. Null: ask Gemma. */
 export function steps(text: string): string[] | null {
   const out: string[] = [];

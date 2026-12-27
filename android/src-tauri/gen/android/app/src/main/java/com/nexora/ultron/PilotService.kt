@@ -56,12 +56,68 @@ class PilotService : AccessibilityService() {
     @Volatile private var running = false
     private var volumeAt = 0L
     private var bar: LinearLayout? = null
+    private var mark: TextView? = null // shows while learning from this screen
+    private val dwell = PilotLearnRules.Dwell()
+    private var lookedAt = 0L
     private val answers = SynchronousQueue<Boolean>()
 
     override fun onServiceConnected() { on = this }
-    override fun onUnbind(intent: Intent?): Boolean { on = null; halt("Pilot was switched off."); return super.onUnbind(intent) }
+    override fun onUnbind(intent: Intent?): Boolean { on = null; hideMark(); halt("Pilot was switched off."); return super.onUnbind(intent) }
     override fun onInterrupt() = halt("Android stopped me.")
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { lastEvent = SystemClock.uptimeMillis() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        lastEvent = SystemClock.uptimeMillis()
+        // Not while Pilot drives: what it scrolls past says nothing about you.
+        if (PilotLearn.on(this) && !running) learn() else hideMark()
+    }
+
+    // -------------------------------------------------------------- learning
+    /** Once a second at most: the hashtags of the short video in front, if that is what's in front. */
+    private fun learn() {
+        val t = SystemClock.uptimeMillis()
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString() ?: ""
+        val watched = PilotLearnRules.watched(pkg)
+        if (watched && t - lookedAt < 1000) return
+        lookedAt = t
+        val ids = ArrayList<String>()
+        val texts = ArrayList<String>()
+        var textBox = false
+        var seen = 0
+        fun look(n: AccessibilityNodeInfo) {
+            if (!n.isVisibleToUser || ++seen > 400) return
+            n.viewIdResourceName?.let { ids.add(it) }
+            if (n.isEditable || n.isPassword) textBox = true
+            else (n.text ?: n.contentDescription)?.let { texts.add(it.toString()) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { look(it) }
+        }
+        if (watched) look(root!!)
+        val player = watched && PilotLearnRules.isPlayer(pkg, ids, textBox)
+        PilotLearn.add(this, dwell.see(if (player) PilotLearnRules.tags(texts) else emptySet(), t))
+        if (player) showMark() else hideMark()
+    }
+
+    /** Tap it to stop learning. */
+    @SuppressLint("SetTextI18n")
+    private fun showMark() {
+        if (mark != null) return
+        val v = TextView(this).apply {
+            text = "● Ultron is learning · tap to stop"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(24, 12, 24, 12)
+            background = GradientDrawable().apply { setColor(Color.parseColor("#C0170808")); cornerRadius = 40f }
+            setOnClickListener { PilotLearn.set(this@PilotService, false); hideMark() }
+        }
+        val p = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT)
+        p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        try { getSystemService(WindowManager::class.java).addView(v, p); mark = v } catch (_: Exception) {}
+    }
+
+    fun hideMark() {
+        mark?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }
+        mark = null
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (BuildConfig.DEBUG) android.util.Log.d("UltronPilot", "KEY ${event.keyCode} ${event.action} running=$running")

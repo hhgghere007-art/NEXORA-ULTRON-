@@ -183,7 +183,7 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             try {
                 fun reply() = synchronized(lock) {
                     val chat = ConversationConfig(
-                        systemInstruction = Contents.of(args.system),
+                        systemInstruction = Contents.of(args.system + PilotLearn.note(activity)),
                         initialMessages = args.turns.map { if (it.role == "assistant") Message.model(it.text) else Message.user(it.text) },
                         samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.6),
                     )
