@@ -60,3 +60,16 @@ it('hands back what the phone cannot do', async () => {
   expect(await runCommand({ action: 'open', text: 'door' })).toBeNull();
   expect(await runCommand({ action: 'toofar' })).toMatch(/24 hours/);
 });
+
+it.each([
+  ['Instagram open koro', { action: 'open', text: 'Instagram' }],
+  ['ইনস্টাগ্রাম খোলো।', { action: 'open', text: 'Instagram' }],
+  ['আল্ট্রন, ইউটিউব চালু করো', { action: 'open', text: 'YouTube' }],
+  ['whatsapp ta kholo', { action: 'open', text: 'whatsapp' }],
+  ['torch on koro', { action: 'torch', number: 1 }],
+  ['টর্চ বন্ধ করো', { action: 'torch', number: 0 }],
+  ['volume barao', { action: 'louder' }],
+  ['ভলিউম বাড়াও', { action: 'louder' }],
+  ['গান বন্ধ করো', { action: 'pause' }],
+  ['gaan chalu koro', { action: 'play' }],
+])('Bangla: %s', (text, want) => expect(said(text)).toEqual(want));

@@ -16,7 +16,7 @@ import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
 import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
-import { fly, learnCommand, pilotState } from '../lib/pilot';
+import { fly, isReels, learnCommand, pilotState } from '../lib/pilot';
 import { facts, memoryCommand, memoryNote } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
@@ -931,12 +931,21 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && /^\W*(start |open |turn on )?pilot( mode)?( on)?\W*$/i.test(text)) {
+      if (onPhone() && /^\W*(start |open |turn on )?pilot( mode)?( on| on koro| chalu koro)?\W*$/i.test(text)) {
         if (!flyingRef.current) tapPilot();
         abortRef.current = null;
         return go('idle');
       }
-      const command = onPhone() ? parseCommand(text, isSynced()) : null;
+      // Reels need Pilot's permission in Android, but not Pilot mode: they only open the app and swipe.
+      // Checked before the instant commands, which would open the app and never scroll.
+      const reels = onPhone() && (!isSynced() || flyingRef.current) && isReels(text);
+      if (reels && (await pilotState()) !== 'ready') {
+        if (runId !== runIdRef.current) return;
+        tapPilot(); // the card says how to allow it
+        abortRef.current = null;
+        return go('idle');
+      }
+      const command = onPhone() && !reels ? parseCommand(text, isSynced()) : null;
       const did = (onPhone() && ((await learnCommand(text)) || (!isSynced() && memoryCommand(text)))) || (command && (await runCommand(command)));
       if (runId !== runIdRef.current) return;
       if (did) {
@@ -947,7 +956,7 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      if (onPhone() && flyingRef.current) {
+      if (onPhone() && (flyingRef.current || reels)) {
         const said = await fly(text, loadLink(), abort.signal);
         if (runId !== runIdRef.current) return;
         say({ role: 'ultron', text: said });
@@ -1248,7 +1257,7 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /(?:\b(?:ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b|আল্ট্রন|আলট্রন)/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;

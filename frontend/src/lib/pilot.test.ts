@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 import { loadLink } from './phone';
-import { fly, learnCommand, pilotRoutes } from './pilot';
+import { fly, isReels, learnCommand, pilotRoutes } from './pilot';
 
 const NV = `nvapi-${'a'.repeat(40)}`;
 const link = { ...loadLink(), nvidia: NV, gemmaFirst: true };
@@ -39,4 +39,9 @@ it('switches, shows and wipes learning', async () => {
   for (const said of ['Ultron, learning on', 'শেখা বন্ধ করো।', 'ki shikhecho?', 'forget what you learned']) await learnCommand(said);
   expect(native.calls.map((c) => (c[1] as { request: string }).request)).toEqual(['learn:on', 'learn:off', 'learn:show', 'learn:forget']);
   expect(await learnCommand('open YouTube')).toBeNull();
+});
+
+it('knows a reels command from talk about reels', () => {
+  for (const s of ['Instagram open kore reels scroll koro', 'open instagram and scroll reels', 'রিল বন্ধ করো']) expect(isReels(s)).toBe(true);
+  for (const s of ['how do I stop watching reels', 'make a reel for me', 'open Instagram']) expect(isReels(s)).toBe(false);
 });

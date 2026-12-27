@@ -59,6 +59,20 @@ const PAGES: Record<string, string> = {
   volume: 'sound', battery: 'battery', storage: 'storage', apps: 'apps', app: 'apps', location: 'location', notification: 'notifications', notifications: 'notifications',
 };
 
+// Bangla recognisers write app names in Bangla letters; the phone lists them in English.
+const APP_NAMES: [string, string][] = [
+  ['ইনস্টাগ্রাম', 'Instagram'], ['ইন্সটাগ্রাম', 'Instagram'], ['ইউটিউব', 'YouTube'], ['ফেসবুক', 'Facebook'],
+  ['হোয়াটসঅ্যাপ', 'WhatsApp'], ['মেসেঞ্জার', 'Messenger'], ['ক্যামেরা', 'Camera'], ['গ্যালারি', 'Gallery'], ['ক্রোম', 'Chrome'],
+];
+export const englishApps = (said: string): string =>
+  APP_NAMES.reduce((text, [bn, en]) => text.replaceAll(bn.normalize('NFC'), en), said.normalize('NFC'));
+
+// Bangla, in Bangla letters or English ones: the verb comes last.
+const DO = String.raw`(?: ?(?:koro|kor|kore dao|করো|কর|করে দাও))?`;
+const BN_LIGHT = String.raw`(?:torch|flash ?light|light|টর্চ|লাইট)(?: ?ta| ?টা)?`;
+const BN_SOUND = String.raw`(?:volume|sound|ভলিউম|সাউন্ড)(?: ?ta| ?টা)?`;
+const BN_SONG = String.raw`(?:gaan|gan|video|গান|ভিডিও)(?: ?ta| ?টা)?`;
+
 type Rule = [string, (m: RegExpMatchArray, now: Date) => Command | null];
 const RULES: Rule[] = [
   [`(?:pause|stop|halt)(?: playing)? ${PIECE}|pause|stop playing`, () => ({ action: 'pause' })],
@@ -94,21 +108,30 @@ const RULES: Rule[] = [
     const on = what.match(/^(.{2,}) (?:on|in|with) (youtube|spotify)$/i);
     return what.split(/\s+/).length > 10 ? null : { action: 'playthis', text: on ? on[1] : what };
   }],
+  [`${BN_LIGHT} (?:on|chalu|jalao|jalau|অন|চালু|জ্বালাও)${DO}`, () => ({ action: 'torch', number: 1 })],
+  [`${BN_LIGHT} (?:off|bondho|nivao|অফ|বন্ধ|নিভাও)${DO}`, () => ({ action: 'torch', number: 0 })],
+  [`${BN_SOUND} (?:barao|baraw|বাড়াও)${DO}`, () => ({ action: 'louder' })],
+  [`${BN_SOUND} (?:komao|komaw|কমাও)${DO}`, () => ({ action: 'quieter' })],
+  [`${BN_SONG} (?:bondho|thamao|বন্ধ|থামাও)${DO}`, () => ({ action: 'pause' })],
+  [`${BN_SONG} (?:chalao|chalu|bajao|চালাও|চালু|বাজাও)${DO}`, () => ({ action: 'play' })],
+  [`(?:porer|next|পরের) ${BN_SONG}(?: (?:dao|chalao|দাও|চালাও))?`, () => ({ action: 'next' })],
+  [`${NAME}(?: ?ta| ?টা)? (?:open|on|chalu|ওপেন|অন|চালু) ?(?:koro|kor|kore dao|করো|কর|করে দাও)`, (m) => ({ action: 'open', text: m[1].trim() })],
+  [`${NAME}(?: ?ta| ?টা)? (?:kholo|khulo|khule dao|খোলো|খুলো|খোল|খুলে দাও)`, (m) => ({ action: 'open', text: m[1].trim() })],
   // Last, and only when the phone really has such an app: "open the door" goes to the AI.
   [`(?:open|launch|start) (?:the |my )?${NAME}`, (m) => ({ action: 'open', text: m[1].trim() })],
 ];
 
 // Not \W: that also strips Hindi letters and vowel signs.
-const FILLER = /^[^\p{L}\p{M}\p{N}+]*((hey|ok|okay)\s+)?(ultron[\s,.!]+)?((please|can you|could you)\s+)*|([\s,]+(please|ultron|sir))*[^\p{L}\p{M}\p{N}%]*$/giu;
+const FILLER = /^[^\p{L}\p{M}\p{N}+]*((hey|ok|okay)\s+)?((?:ultron|আল্ট্রন)[\s,.!]+)?((please|can you|could you)\s+)*|([\s,]+(please|ultron|আল্ট্রন|sir))*[^\p{L}\p{M}\p{N}%]*$/giu;
 const ON_PHONE = /\s+(on|in) (my |the |this )?(phone|mobile)$/i;
 
 /** The command *said* is, or null when it is for the AI. *linked*: the PC does these, unless you say "on my phone". */
 export function parseCommand(said: string, linked = false, now = new Date()): Command | null {
-  const words = said.trim().replace(FILLER, '');
+  const words = englishApps(said).trim().replace(FILLER, '').replace(/।+$/, '');
   if (linked && !ON_PHONE.test(words)) return null;
   const text = words.replace(ON_PHONE, '').trim();
   for (const [pattern, act] of RULES) {
-    const m = text.match(new RegExp(`^(?:${pattern})$`, 'iu'));
+    const m = text.match(new RegExp(`^(?:${pattern.normalize('NFC')})$`, 'iu'));
     const command = m && act(m, now);
     if (command) return command;
   }

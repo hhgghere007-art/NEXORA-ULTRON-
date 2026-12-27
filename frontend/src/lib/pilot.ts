@@ -1,6 +1,7 @@
 /** Pilot on the phone: PilotService.kt reads the screen and taps; this hands it the request and the AIs to ask. */
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, pcKeys, routes } from './brain';
+import { englishApps } from './commands';
 import type { PhoneLink } from './phone';
 
 /** old: Android 10 or earlier. off: not allowed yet in Android's Accessibility settings. */
@@ -89,6 +90,10 @@ export function steps(text: string): string[] | null {
   return out;
 }
 
+/** "Scroll reels", "Instagram khule reels scroll koro", "রিল বন্ধ করো": a command about reels, not a question about them. */
+export const isReels = (said: string): boolean =>
+  /reel|shorts|রিল|শর্টস/i.test(said) && /scroll|stop|bondho|thamo|স্ক্রল|বন্ধ|থাম/i.test(said) && !/^\s*(?:how|why|what|keno|kivabe|কেন|কিভাবে|কীভাবে)/i.test(said);
+
 /** Everything stays on the phone: planner, routines, reels, plain steps, else Gemma. */
 export async function fly(request: string, _link: PhoneLink, signal: AbortSignal): Promise<string> {
   const planned = planner(request);
@@ -106,9 +111,9 @@ export async function fly(request: string, _link: PhoneLink, signal: AbortSignal
     return `Routine ${keep[1]} saved.`;
   }
   const run = request.match(/^(?:run|start) (?:routine )?(\S+?)(?: routine)?[.!]?$|^(\S+) routine (?:chalao|run koro)[.!]?$/i);
-  const text = saved[(run?.[1] ?? run?.[2] ?? '').toLowerCase()] ?? request;
+  const text = englishApps(saved[(run?.[1] ?? run?.[2] ?? '').toLowerCase()] ?? request);
   const halt = () => void invoke('plugin:ultronpilot|halt').catch(() => undefined);
-  const reel = /reel|shorts|রিল/i.test(text);
+  const reel = /reel|shorts|রিল|শর্টস/i.test(text);
   if (reel && /stop|bondho|thamo|বন্ধ|থাম/i.test(text)) { halt(); return 'Reels scroll stopped.'; }
   let ask = text;
   if (reel && /scroll|স্ক্রল/i.test(text)) {
