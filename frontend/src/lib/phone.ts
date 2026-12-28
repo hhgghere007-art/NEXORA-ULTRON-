@@ -164,9 +164,10 @@ export async function fetchHistory(limit = 30): Promise<HistoryEntry[]> {
 // Android's WebView has no Web Speech API, so the app's VoicePlugin (Kotlin)
 // uses the phone's own recognizer and text-to-speech.
 
-/** Listen for one sentence. Resolves '' on silence or no match. */
-export async function listenOnce(lang: string): Promise<string> {
-  const r = await invoke<{ text?: string }>('plugin:ultronvoice|listen', { lang });
+/** Listen for one sentence. Resolves '' on silence or no match; `trouble` hears why when that keeps happening. */
+export async function listenOnce(lang: string, trouble?: (why: string) => void): Promise<string> {
+  const r = await invoke<{ text?: string; why?: string }>('plugin:ultronvoice|listen', { lang });
+  if (r?.why) trouble?.(r.why);
   return r?.text ?? '';
 }
 

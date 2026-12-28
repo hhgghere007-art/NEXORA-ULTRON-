@@ -63,6 +63,8 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var recognizer: SpeechRecognizer? = null
     private var pending: Invoke? = null // the listen call still waiting for a sentence
     private var retries = 0 // passing errors in a row, without an answer in between
+    private var silent = 0 // listens in a row that ended with no words
+    private var spoke = false // the recognizer noticed speech in this listen
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val speaking = ConcurrentHashMap<String, Invoke>()
@@ -103,8 +105,11 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 return@runOnUiThread
             }
             if (pending != null) {
-                recognizer?.cancel()
+                drop() // a cancelled session can still report to the next one's listener
                 answer(pending, "") // a newer listen replaces it
+                pending = invoke
+                Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, args.lang) }, 300)
+                return@runOnUiThread
             }
             pending = invoke
             begin(invoke, args.lang)
@@ -112,13 +117,28 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Resolve a waiting listen once with what was heard ("" means listen again). */
-    private fun answer(invoke: Invoke?, text: String) {
+    private fun answer(invoke: Invoke?, text: String, why: String = "") {
         if (invoke == null || pending !== invoke) return
         pending = null
         retries = 0
         val out = JSObject()
         out.put("text", text)
+        out.put("why", why)
         invoke.resolve(out)
+    }
+
+    private fun drop() {
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    /** No words. Silence is normal, so say why only when it keeps happening. */
+    private fun nothing(invoke: Invoke, lang: String, code: Int) {
+        if (pending !== invoke) return
+        val why = if (++silent % 3 != 0) "" else if (spoke)
+            "I can hear you, but your phone's speech service makes no words of it in $lang (code $code). Check Settings, Language you speak."
+        else "No speech is reaching your phone's speech service (code $code). Speak close to the phone, and check that no call or recorder is using the mic."
+        answer(invoke, "", why)
     }
 
     private fun fail(invoke: Invoke, error: Int) {
@@ -136,18 +156,29 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     // phones' recognition service drop the connection: error 11, ERROR_SERVER_DISCONNECTED.
     private fun begin(invoke: Invoke, lang: String) {
         if (pending !== invoke) return // stopped or replaced while waiting to retry
+        spoke = false
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) {
-                answer(invoke, results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")
+                if (pending !== invoke || recognizer !== r) return
+                val words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                if (words.isEmpty()) return nothing(invoke, lang, SpeechRecognizer.ERROR_NO_MATCH)
+                silent = 0
+                answer(invoke, words)
             }
             override fun onError(error: Int) {
                 // A dropped recognizer may send more errors after its first: those are not about the new one.
                 if (pending !== invoke || recognizer !== r) return
                 when (error) {
-                    // silence, nothing matched, or cut off by stop: just listen again
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> answer(invoke, "")
+                    // silence or nothing matched: just listen again
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> nothing(invoke, lang, error)
+                    // Stuck: listening again at once on the same recognizer can fail the same way for
+                    // ever, with the mic shown as on. Start over with a new one, after a moment.
+                    SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                        drop()
+                        if (++retries <= 3) Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 700L * retries)
+                        else fail(invoke, error)
+                    }
                     // Passing trouble: a weak mobile signal, a busy service, or the recognition service
                     // going away (seen on an Honor and a Pixel 11, also while nobody speaks). Try a few
                     // times, slower each time, before the mic goes off.
@@ -168,7 +199,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             }
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { spoke = true }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
