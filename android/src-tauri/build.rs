@@ -17,6 +17,7 @@ fn main() {
                     "gemma",
                     "gemmawarm",
                     "gemmaget",
+                    "gemmapause",
                     "gemmastatus",
                     "gemmadelete",
                     "open",

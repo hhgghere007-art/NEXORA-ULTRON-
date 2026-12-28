@@ -21,7 +21,7 @@ The first start asks how Ultron should think (later: Settings > **Set up Ultron'
   switches when one is busy. Google's is the most reliable for photos; on its free plan,
   Google may use what you send to improve its products. A paid AI is never used until you
   switch it on and accept the cost warning.
-- **On this phone**: downloads Gemma 4 E2B once (2.5 GB, on Wi-Fi or mobile data; not while roaming). Private, works offline,
+- **On this phone**: downloads Gemma 4 E2B once (2.5 GB, on Wi-Fi or mobile data; not while roaming). It can be paused and carries on where it stopped, also after a lost connection. Private, works offline,
   sees pictures. Best on phones with 6 GB of memory or more.
 
 OmniRoute runs on a PC: link the phone to use it.

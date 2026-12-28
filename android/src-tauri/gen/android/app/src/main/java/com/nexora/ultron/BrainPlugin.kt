@@ -30,7 +30,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -130,15 +129,19 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // ---------------------------------------------------------------- gemma
-    private val prefs = activity.getSharedPreferences("gemma", Context.MODE_PRIVATE)
-    private val downloads = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    private val prefs = GemmaService.prefs(activity)
     private val model get() = File(activity.getExternalFilesDir(null), "gemma.litertlm")
-    /** Android may save it as gemma-1.part, after a restart for example: clear them all, or 2.5 GB stays behind. */
-    private fun clearParts() = activity.getExternalFilesDir(null)?.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+
+    /** The downloads of earlier versions went through Android's DownloadManager and can't be carried on. */
+    private fun dropOldDownload() {
+        val id = prefs.getLong("download", -1)
+        if (id >= 0) (activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id)
+        prefs.edit().remove("download").apply()
+        activity.getExternalFilesDir(null)?.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+    }
     private val lock = Any()
     private var engine: Engine? = null
     private var onGpu = false
-    @Volatile private var checking = false
 
     /**
      * The graphics chip is faster, but a bad driver can crash the whole app. Each risky step
@@ -224,18 +227,22 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Starts the download, or carries on from where it stopped. */
     @Command
     fun gemmaget(invoke: Invoke) {
         val dir = activity.getExternalFilesDir(null) ?: return invoke.reject("This phone has no storage for it")
-        downloads.remove(prefs.getLong(ID, -1))
-        clearParts()
-        if (dir.usableSpace < SIZE + 500_000_000) return invoke.reject("Gemma needs 3 GB of free space. Clear some and try again.")
-        val r = DownloadManager.Request(Uri.parse(MODEL_URL))
-            .setTitle("Gemma for Ultron")
-            .setDestinationInExternalFilesDir(activity, null, "gemma.part")
-            .setAllowedOverMetered(true) // Wi-Fi or mobile data: the button says how big it is
-            .setAllowedOverRoaming(false) // never 2.5 GB at roaming prices
-        prefs.edit().putLong(ID, downloads.enqueue(r)).remove(GPU_STRIKES).remove(FAILED).commit()
+        dropOldDownload()
+        val have = GemmaService.part(activity)?.length() ?: 0
+        if (dir.usableSpace < GemmaService.SIZE - have + 500_000_000) return invoke.reject("Gemma needs 3 GB of free space. Clear some and try again.")
+        prefs.edit().remove(GPU_STRIKES).apply()
+        try { GemmaService.start(activity) } catch (_: Exception) { return invoke.reject("Android didn’t let the download start. Try again.") }
+        invoke.resolve()
+    }
+
+    /** Stops for now; what has arrived stays. */
+    @Command
+    fun gemmapause(invoke: Invoke) {
+        GemmaService.stop(activity)
         invoke.resolve()
     }
 
@@ -247,58 +254,28 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             (activity.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
         }.totalMem
         out.put("lowMemory", ram < 5_500_000_000) // phones sold as "6 GB" report a little less
-        out.put("done", 0)
+        val have = GemmaService.part(activity)?.length() ?: 0
+        out.put("done", have.toDouble() / GemmaService.SIZE)
+        val phase = GemmaService.phase
         out.put("state", when {
             model.exists() -> "ready"
-            checking -> "checking"
-            else -> downloads.query(DownloadManager.Query().setFilterById(prefs.getLong(ID, -1))).use { q ->
-                fun num(column: String) = q.getLong(q.getColumnIndexOrThrow(column))
-                if (!q.moveToFirst()) return@use if (prefs.getBoolean(FAILED, false)) "failed" else "none"
-                out.put("done", num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR).toDouble() / SIZE)
-                when (num(DownloadManager.COLUMN_STATUS).toInt()) {
-                    DownloadManager.STATUS_SUCCESSFUL -> {
-                        val at = Uri.parse(q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))).path!!
-                        check(File(at))
-                        "checking"
-                    }
-                    DownloadManager.STATUS_FAILED -> "failed"
-                    DownloadManager.STATUS_PAUSED -> "waiting"
-                    else -> "loading"
-                }
-            }
+            phase != "idle" -> phase
+            prefs.getBoolean(GemmaService.FAILED, false) -> "failed"
+            have > 0 -> "paused"
+            else -> "none"
         })
         invoke.resolve(out)
     }
 
-    /** Only the exact file Google published is ever loaded. */
-    private fun check(part: File) {
-        checking = true
-        work.execute {
-            try {
-                val sha = MessageDigest.getInstance("SHA-256")
-                part.inputStream().use { f ->
-                    val buf = ByteArray(1 shl 20)
-                    while (true) { val n = f.read(buf); if (n < 0) break; sha.update(buf, 0, n) }
-                }
-                val ok = sha.digest().joinToString("") { "%02x".format(it) } == SHA256 && part.renameTo(model)
-                if (!ok) prefs.edit().putBoolean(FAILED, true).commit()
-            } catch (_: Exception) {
-                prefs.edit().putBoolean(FAILED, true).commit()
-            } finally {
-                downloads.remove(prefs.getLong(ID, -1)) // forgets the download; the renamed file stays
-                checking = false
-            }
-        }
-    }
-
     @Command
     fun gemmadelete(invoke: Invoke) {
+        GemmaService.stop(activity)
         work.execute {
             synchronized(lock) {
                 engine?.close()
                 engine = null
-                downloads.remove(prefs.getLong(ID, -1))
-                clearParts()
+                dropOldDownload()
+                GemmaService.part(activity)?.delete()
                 model.delete()
                 prefs.edit().clear().commit()
             }
@@ -400,7 +377,12 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    init { pilotBrain = this }
+    init {
+        pilotBrain = this
+        // Android may have closed the app mid-download: carry on.
+        if (prefs.getBoolean(GemmaService.WANTED, false) && !model.exists() && GemmaService.phase == "idle")
+            try { GemmaService.start(activity) } catch (_: Exception) {}
+    }
 
     /** Pilot's brain: one answer from Gemma on this phone, or null if it isn't downloaded. */
     fun think(system: String, user: String): String? = if (!model.exists()) null else synchronized(lock) {
@@ -434,12 +416,6 @@ class BrainPlugin(private val activity: Activity) : Plugin(activity) {
             "claude" to "https://platform.claude.com/settings/keys",
             "openai" to "https://platform.openai.com/api-keys",
         )
-        // Gemma 4 E2B (Apache 2.0), text and pictures, pinned to one published version.
-        const val MODEL_URL = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/c6a1202a829ddd234650c1adaebfa7215c935c8b/gemma-4-E2B-it.litertlm"
-        const val SIZE = 2_481_831_936L
-        const val SHA256 = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
-        const val ID = "download"
-        const val FAILED = "failed"
         const val GPU_STRIKES = "gpu_strikes"
         const val VAULT_ALIAS = "com.nexora.ultron.vault"
         const val VAULT_IV = "iv"

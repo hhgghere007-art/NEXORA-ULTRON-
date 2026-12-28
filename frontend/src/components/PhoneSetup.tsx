@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, KeyRound, Monitor, Smartphone, X } from 'lucide-react';
-import { cloudNames, copyPcKeys, errorText, forgetPaidPcKeys, FREE, gemmaDelete, gemmaGet, gemmaState, keyOwner, openKeyPage, pasteKey, pcKeys, tryKey, type GemmaState, type Paid, type Provider } from '../lib/brain';
+import { cloudNames, copyPcKeys, errorText, forgetPaidPcKeys, FREE, gemmaDelete, gemmaGet, gemmaPause, gemmaState, keyOwner, openKeyPage, pasteKey, pcKeys, tryKey, type GemmaState, type Paid, type Provider } from '../lib/brain';
 import type { PhoneLink } from '../lib/phone';
 
 export type SetupStep = 'start' | 'key' | 'gemma';
@@ -194,6 +194,14 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
           <button className="jv-reset jv-go" onClick={get}>Download (2.5 GB, Wi‑Fi or mobile data)</button>
         </>
       )}
+      {s === 'paused' && (
+        <>
+          <progress max={100} value={pct} aria-label="Gemma download" />
+          <p role="status">Paused at {pct}%.</p>
+          <button className="jv-reset jv-go" onClick={get}>Resume download</button>
+        </>
+      )}
+      {(s === 'loading' || s === 'waiting') && <button className="jv-reset" onClick={() => void gemmaPause()}>Pause</button>}
       {(s === 'loading' || s === 'waiting' || s === 'checking') && (
         <>
           <progress max={100} value={s === 'checking' ? 100 : pct} aria-label="Gemma download" />
@@ -211,8 +219,8 @@ function GemmaStep({ link, gemma, onSave, onDone }: { link: PhoneLink; gemma: Ge
           <button className="jv-reset jv-go" onClick={onDone}>Done</button>
         </>
       )}
-      {s !== 'none' && s !== 'checking' && (
-        <button className="jv-reset" onClick={() => void gemmaDelete()}>{s === 'ready' ? 'Remove it (frees 2.5 GB)' : 'Cancel'}</button>
+      {s !== 'none' && s !== 'checking' && s !== 'failed' && (
+        <button className="jv-reset" onClick={() => void gemmaDelete()}>{s === 'ready' ? 'Remove it (frees 2.5 GB)' : 'Delete the download'}</button>
       )}
       <p role="alert">{note}</p>
     </>
