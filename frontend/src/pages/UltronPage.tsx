@@ -825,10 +825,7 @@ export function UltronPage() {
       // A newer listen ends the older one with ''. If the older one then listened again, the two
       // would cancel each other forever and nothing you say would be heard.
       const turn = ++listenRef.current;
-      void listenOnce(settingsRef.current.lang, (why) => {
-        // 'Microphone:' lines show under the core on the phone.
-        setLog((l) => (l[l.length - 1]?.text === `Microphone: ${why}` ? l : [...l, { role: 'system', text: `Microphone: ${why}` }]));
-      }).then(
+      void listenOnce(settingsRef.current.lang).then(
         (said) => {
           if (turn !== listenRef.current || !phoneEarsRef.current || phaseRef.current !== 'listening') return;
           if (!said) return resumeRef.current();
@@ -1443,6 +1440,13 @@ export function UltronPage() {
   const autoListenAttemptedRef = useRef(false);
   const toggleHandsFree = (next: boolean) => {
     update({ autoListen: next });
+    if (onPhone()) {
+      // The phone's own ears, not a browser mic: the switch does what tapping the core does.
+      phoneEarsRef.current = next;
+      if (!next) stopNative();
+      if (phaseRef.current === 'idle' || phaseRef.current === 'listening') resume();
+      return;
+    }
     if (!next) {
       autoListenAttemptedRef.current = false;
       if (streamRef.current || phoneEarsRef.current) stopMic();

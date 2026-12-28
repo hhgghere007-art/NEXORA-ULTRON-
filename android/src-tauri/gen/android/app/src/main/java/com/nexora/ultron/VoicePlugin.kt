@@ -13,6 +13,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.webkit.WebView
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -65,6 +67,8 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private var retries = 0 // passing errors in a row, without an answer in between
     private var silent = 0 // listens in a row that ended with no words
     private var spoke = false // the recognizer noticed speech in this listen
+    private var popup = false // our own listening failed: use the speech service's own window
+    private var round = 0 // which listen a waiting timer belongs to
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val speaking = ConcurrentHashMap<String, Invoke>()
@@ -100,6 +104,7 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun startListening(invoke: Invoke) {
         val args = invoke.parseArgs(ListenArgs::class.java)
         activity.runOnUiThread {
+            if (popup) return@runOnUiThread openPopup(invoke, args.lang)
             if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
                 invoke.reject("This phone has no speech recognizer")
                 return@runOnUiThread
@@ -117,13 +122,12 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** Resolve a waiting listen once with what was heard ("" means listen again). */
-    private fun answer(invoke: Invoke?, text: String, why: String = "") {
+    private fun answer(invoke: Invoke?, text: String) {
         if (invoke == null || pending !== invoke) return
         pending = null
         retries = 0
         val out = JSObject()
         out.put("text", text)
-        out.put("why", why)
         invoke.resolve(out)
     }
 
@@ -132,13 +136,46 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
         recognizer = null
     }
 
-    /** No words. Silence is normal, so say why only when it keeps happening. */
-    private fun nothing(invoke: Invoke, lang: String, code: Int) {
+    private fun speechIntent(lang: String) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+    }
+
+    /**
+     * The speech service's own window, as other apps use it. It hears on phones where listening
+     * inside the app gets nothing. Closing it switches the mic off.
+     */
+    private fun openPopup(invoke: Invoke, lang: String) {
+        try {
+            startActivityForResult(invoke, speechIntent(lang), "popupAnswered")
+        } catch (_: Exception) {
+            invoke.reject("This phone's speech service has no voice window. Update the Google app and try again.")
+        }
+    }
+
+    @ActivityCallback
+    private fun popupAnswered(invoke: Invoke, result: ActivityResult) {
+        val words = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (words.isNullOrEmpty()) return invoke.reject("Voice window closed. Tap the core to talk again.")
+        val out = JSObject()
+        out.put("text", words)
+        invoke.resolve(out)
+    }
+
+    private fun switchToPopup(invoke: Invoke, lang: String) {
         if (pending !== invoke) return
-        val why = if (++silent % 3 != 0) "" else if (spoke)
-            "I can hear you, but your phone's speech service makes no words of it in $lang (code $code). Check Settings, Language you speak."
-        else "No speech is reaching your phone's speech service (code $code). Speak close to the phone, and check that no call or recorder is using the mic."
-        answer(invoke, "", why)
+        pending = null
+        retries = 0
+        silent = 0
+        popup = true
+        drop()
+        openPopup(invoke, lang)
+    }
+
+    /** No words. Silence is normal; the second time in a row, try the service's own window. */
+    private fun nothing(invoke: Invoke, lang: String) {
+        if (pending !== invoke) return
+        if (++silent >= 2) switchToPopup(invoke, lang) else answer(invoke, "")
     }
 
     private fun fail(invoke: Invoke, error: Int) {
@@ -157,12 +194,14 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
     private fun begin(invoke: Invoke, lang: String) {
         if (pending !== invoke) return // stopped or replaced while waiting to retry
         spoke = false
+        val mine = ++round
+        var ready = false
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(activity).also { recognizer = it }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) {
                 if (pending !== invoke || recognizer !== r) return
                 val words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                if (words.isEmpty()) return nothing(invoke, lang, SpeechRecognizer.ERROR_NO_MATCH)
+                if (words.isEmpty()) return nothing(invoke, lang)
                 silent = 0
                 answer(invoke, words)
             }
@@ -171,13 +210,13 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                 if (pending !== invoke || recognizer !== r) return
                 when (error) {
                     // silence or nothing matched: just listen again
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> nothing(invoke, lang, error)
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> nothing(invoke, lang)
                     // Stuck: listening again at once on the same recognizer can fail the same way for
                     // ever, with the mic shown as on. Start over with a new one, after a moment.
                     SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
                         drop()
                         if (++retries <= 3) Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 700L * retries)
-                        else fail(invoke, error)
+                        else switchToPopup(invoke, lang)
                     }
                     // Passing trouble: a weak mobile signal, a busy service, or the recognition service
                     // going away (seen on an Honor and a Pixel 11, also while nobody speaks). Try a few
@@ -193,12 +232,13 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
                         }
                         if (++retries <= 3) {
                             Handler(Looper.getMainLooper()).postDelayed({ begin(invoke, lang) }, 1_000L * retries)
-                        } else fail(invoke, error)
+                        } else switchToPopup(invoke, lang)
                     }
-                    else -> fail(invoke, error)
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fail(invoke, error)
+                    else -> switchToPopup(invoke, lang)
                 }
             }
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) { ready = true }
             override fun onBeginningOfSpeech() { spoke = true }
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -206,11 +246,11 @@ class VoicePlugin(private val activity: Activity) : Plugin(activity) {
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-        })
+        r.startListening(speechIntent(lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
+        // Some services take the mic and then never answer at all.
+        val timer = Handler(Looper.getMainLooper())
+        timer.postDelayed({ if (mine == round && !ready) switchToPopup(invoke, lang) }, 6_000)
+        timer.postDelayed({ if (mine == round) switchToPopup(invoke, lang) }, 30_000)
     }
 
     @Command
