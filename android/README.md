@@ -98,3 +98,7 @@ cd ../android && ../frontend/node_modules/.bin/tauri android build --apk --debug
 ```
 
 The APK lands in `src-tauri/gen/android/app/build/outputs/apk/`.
+
+**Signed release APK:** the "Build apps" workflow signs one when the repository has the secrets
+`ANDROID_KEYSTORE_BASE64` (the keystore file in base64, key alias `ultron`) and
+`ANDROID_KEYSTORE_PASSWORD`. Keep a copy of the keystore: without it, updates can't install over the app.
